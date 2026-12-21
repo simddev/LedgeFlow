@@ -64,10 +64,10 @@ Grafana credentials: `admin` / `admin`. The LedgeFlow dashboard loads automatica
 ### Quick API walkthrough
 
 ```bash
-# Register and get a JWT
+# Register and get a JWT (on later runs, call /auth/login with the same body)
 TOKEN=$(curl -s -X POST http://localhost:8080/auth/register \
   -H "Content-Type: application/json" \
-  -d '{"username":"alice","password":"secret"}' | jq -r '.token')
+  -d '{"username":"alice","password":"supersecret"}' | jq -r '.token')
 
 # Create an account
 ACCOUNT=$(curl -s -X POST http://localhost:8080/accounts \
@@ -84,6 +84,7 @@ curl -s -X POST http://localhost:8080/accounts/$ID/deposit \
   -d '{"amount":100.00,"currency":"EUR"}'
 
 # Check balance (give the event consumer a moment to process)
+sleep 1
 curl -s http://localhost:8080/accounts/$ID \
   -H "Authorization: Bearer $TOKEN"
 

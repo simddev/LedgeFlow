@@ -73,7 +73,7 @@ TOKEN=$(curl -s -X POST http://localhost:8080/auth/register \
 ACCOUNT=$(curl -s -X POST http://localhost:8080/accounts \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
-  -d '{"ownerId":"00000000-0000-0000-0000-000000000001","currency":"EUR"}')
+  -d '{"currency":"EUR"}')
 
 ID=$(echo $ACCOUNT | grep -o '"id":"[^"]*"' | cut -d'"' -f4)
 

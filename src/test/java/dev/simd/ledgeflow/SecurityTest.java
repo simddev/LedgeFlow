@@ -1,10 +1,13 @@
 package dev.simd.ledgeflow;
 
+import dev.simd.ledgeflow.repository.UserRepository;
+import dev.simd.ledgeflow.service.AuthService;
 import dev.simd.ledgeflow.service.JwtService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
 import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -12,6 +15,7 @@ import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -24,6 +28,12 @@ class SecurityTest {
 
     @Autowired
     private JwtService jwtService;
+
+    @Autowired
+    private AuthService authService;
+
+    @Autowired
+    private UserRepository userRepository;
 
     @Test
     void unauthenticated_request_is_rejected() throws Exception {
@@ -59,5 +69,19 @@ class SecurityTest {
         mockMvc.perform(get("/accounts/" + UUID.randomUUID())
                         .header("Authorization", "Bearer "))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void account_owner_is_taken_from_token_not_request_body() throws Exception {
+        String username = "owner-" + UUID.randomUUID();
+        String token = authService.register(username, "password1");
+        UUID callerId = userRepository.findByUsername(username).orElseThrow().getId();
+
+        mockMvc.perform(post("/accounts")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"ownerId\":\"" + UUID.randomUUID() + "\",\"currency\":\"EUR\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.ownerId").value(callerId.toString()));
     }
 }

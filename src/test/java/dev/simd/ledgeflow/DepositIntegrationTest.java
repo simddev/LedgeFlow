@@ -92,7 +92,7 @@ class DepositIntegrationTest {
     @Autowired
     private AdminService adminService;
 
-    private UUID testOwnerId;
+    private String testOwnerUsername;
 
     @BeforeEach
     void setUp() {
@@ -103,12 +103,12 @@ class DepositIntegrationTest {
         owner.setRole("USER");
         owner.setCreatedAt(LocalDateTime.now());
         userRepository.save(owner);
-        testOwnerId = owner.getId();
+        testOwnerUsername = owner.getUsername();
     }
 
     @Test
     void deposit_updatesBalance_inReadModel() {
-        Account account = accountService.createAccount(testOwnerId, "EUR");
+        Account account = accountService.createAccount(testOwnerUsername, "EUR");
         accountService.deposit(account.getId(), new BigDecimal("100.00"), "EUR");
 
         await().atMost(15, SECONDS).untilAsserted(() -> {
@@ -119,7 +119,7 @@ class DepositIntegrationTest {
 
     @Test
     void withdrawal_updatesBalance_inReadModel() {
-        Account account = accountService.createAccount(testOwnerId, "EUR");
+        Account account = accountService.createAccount(testOwnerUsername, "EUR");
         accountService.deposit(account.getId(), new BigDecimal("200.00"), "EUR");
 
         await().atMost(15, SECONDS).untilAsserted(() -> {
@@ -137,7 +137,7 @@ class DepositIntegrationTest {
 
     @Test
     void deposit_isIdempotent_duplicateEventIgnored() {
-        Account account = accountService.createAccount(testOwnerId, "EUR");
+        Account account = accountService.createAccount(testOwnerUsername, "EUR");
 
         UUID correlationId = UUID.randomUUID();
         AccountEvent event = new AccountEvent(
@@ -160,7 +160,7 @@ class DepositIntegrationTest {
 
     @Test
     void rebuild_restoresReadModel_fromKafkaEventLog() {
-        Account account = accountService.createAccount(testOwnerId, "EUR");
+        Account account = accountService.createAccount(testOwnerUsername, "EUR");
         accountService.deposit(account.getId(), new BigDecimal("100.00"), "EUR");
 
         await().atMost(15, SECONDS).untilAsserted(() -> {
@@ -176,7 +176,7 @@ class DepositIntegrationTest {
 
     @Test
     void transfer_updatesBalances_inReadModel() {
-        Account source = accountService.createAccount(testOwnerId, "EUR");
+        Account source = accountService.createAccount(testOwnerUsername, "EUR");
         accountService.deposit(source.getId(), new BigDecimal("300.00"), "EUR");
 
         await().atMost(15, SECONDS).untilAsserted(() -> {
@@ -184,7 +184,7 @@ class DepositIntegrationTest {
             assertThat(updated.getBalance()).isEqualByComparingTo("300.00");
         });
 
-        Account destination = accountService.createAccount(testOwnerId, "EUR");
+        Account destination = accountService.createAccount(testOwnerUsername, "EUR");
 
         accountService.transfer(source.getId(), destination.getId(), new BigDecimal("75.00"), "EUR");
 

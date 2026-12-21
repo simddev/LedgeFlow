@@ -32,8 +32,7 @@ public class AccountController {
         this.accountService = accountService;
     }
 
-    record CreateAccountRequest(@NotNull UUID ownerId,
-                                @NotBlank @Pattern(regexp = "[A-Z]{3}") String currency) {}
+    record CreateAccountRequest(@NotBlank @Pattern(regexp = "[A-Z]{3}") String currency) {}
 
     record AccountResponse(UUID id, UUID ownerId, String currency, BigDecimal balance,
                            LocalDateTime createdAt, LocalDateTime updatedAt) {
@@ -59,10 +58,13 @@ public class AccountController {
                            @NotNull @Positive @Digits(integer = 15, fraction = 4) BigDecimal amount,
                            @NotBlank @Pattern(regexp = "[A-Z]{3}") String currency) {}
 
+    // The owner is always the authenticated caller; taking it from the request body would let
+    // any user open accounts in someone else's name.
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public AccountResponse createAccount(@Valid @RequestBody CreateAccountRequest request) {
-        return AccountResponse.from(accountService.createAccount(request.ownerId(), request.currency()));
+    public AccountResponse createAccount(@Valid @RequestBody CreateAccountRequest request,
+                                         Authentication authentication) {
+        return AccountResponse.from(accountService.createAccount(authentication.getName(), request.currency()));
     }
 
     @GetMapping("/{id}")

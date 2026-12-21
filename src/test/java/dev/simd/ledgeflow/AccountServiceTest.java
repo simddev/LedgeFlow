@@ -24,9 +24,11 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
@@ -45,6 +47,30 @@ class AccountServiceTest {
     void setUp() {
         accountService = new AccountService(accountRepository, transactionRepository,
                 userRepository, kafkaEventPublisher, metrics);
+    }
+
+    // --- createAccount ---
+
+    @Test
+    void createAccount_setsCallerAsOwner() {
+        User caller = new User(UUID.randomUUID(), "alice", "pw", "USER", LocalDateTime.now());
+        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(caller));
+        when(accountRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Account account = accountService.createAccount("alice", "EUR");
+
+        assertThat(account.getOwnerId()).isEqualTo(caller.getId());
+        verify(kafkaEventPublisher).publish(eq(account.getId().toString()),
+                argThat(event -> caller.getId().equals(event.getOwnerId())));
+    }
+
+    @Test
+    void createAccount_throwsAccessDenied_whenCallerIsUnknown() {
+        when(userRepository.findByUsername("ghost")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> accountService.createAccount("ghost", "EUR"))
+                .isInstanceOf(AccessDeniedException.class);
+        verifyNoInteractions(accountRepository, kafkaEventPublisher);
     }
 
     // --- deposit ---

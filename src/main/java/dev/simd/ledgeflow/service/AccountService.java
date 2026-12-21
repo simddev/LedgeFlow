@@ -8,6 +8,7 @@ import dev.simd.ledgeflow.kafka.KafkaEventPublisher;
 import dev.simd.ledgeflow.metrics.LedgeFlowMetrics;
 import dev.simd.ledgeflow.model.Account;
 import dev.simd.ledgeflow.model.Transaction;
+import dev.simd.ledgeflow.model.User;
 import dev.simd.ledgeflow.repository.AccountRepository;
 import dev.simd.ledgeflow.repository.TransactionRepository;
 import dev.simd.ledgeflow.repository.UserRepository;
@@ -53,13 +54,12 @@ public class AccountService {
         this.metrics = metrics;
     }
 
-    public Account createAccount(UUID ownerId, String currency) {
-        if (!userRepository.existsById(ownerId)) {
-            throw new InvalidRequestException("Owner not found: " + ownerId);
-        }
+    public Account createAccount(String ownerUsername, String currency) {
+        User owner = userRepository.findByUsername(ownerUsername)
+                .orElseThrow(() -> new AccessDeniedException("Caller is not a registered user"));
         Account account = new Account();
         account.setId(UUID.randomUUID());
-        account.setOwnerId(ownerId);
+        account.setOwnerId(owner.getId());
         account.setCurrency(currency);
         account.setBalance(BigDecimal.ZERO);
         account.setCreatedAt(LocalDateTime.now(ZoneOffset.UTC));
@@ -67,7 +67,7 @@ public class AccountService {
         Account saved = accountRepository.save(account);
         kafkaEventPublisher.publish(saved.getId().toString(),
                 new AccountEvent("AccountCreated", saved.getId(), null, BigDecimal.ZERO, currency,
-                        UUID.randomUUID(), Instant.now().toString(), ownerId));
+                        UUID.randomUUID(), Instant.now().toString(), owner.getId()));
         return saved;
     }
 

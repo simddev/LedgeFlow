@@ -68,26 +68,35 @@ public class AccountController {
     }
 
     @GetMapping("/{id}")
-    public AccountResponse getAccount(@PathVariable UUID id) {
+    public AccountResponse getAccount(@PathVariable UUID id, Authentication authentication) {
+        accountService.assertOwner(id, authentication.getName());
         return AccountResponse.from(accountService.getAccount(id));
     }
 
     @GetMapping("/{id}/history")
     public Page<TransactionResponse> getAccountHistory(
             @PathVariable UUID id,
-            @PageableDefault(size = 50, sort = "occurredAt", direction = Sort.Direction.DESC) Pageable pageable) {
+            @PageableDefault(size = 50, sort = "occurredAt", direction = Sort.Direction.DESC) Pageable pageable,
+            Authentication authentication) {
+        accountService.assertOwner(id, authentication.getName());
         return accountService.getAccountHistory(id, pageable).map(TransactionResponse::from);
     }
 
     @PostMapping("/{id}/deposit")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public void deposit(@PathVariable UUID id, @Valid @RequestBody AmountRequest request) {
+    public void deposit(@PathVariable UUID id,
+                        @Valid @RequestBody AmountRequest request,
+                        Authentication authentication) {
+        accountService.assertOwner(id, authentication.getName());
         accountService.deposit(id, request.amount(), request.currency());
     }
 
     @PostMapping("/{id}/withdraw")
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public void withdraw(@PathVariable UUID id, @Valid @RequestBody AmountRequest request) {
+    public void withdraw(@PathVariable UUID id,
+                         @Valid @RequestBody AmountRequest request,
+                         Authentication authentication) {
+        accountService.assertOwner(id, authentication.getName());
         accountService.withdraw(id, request.amount(), request.currency());
     }
 

@@ -1,6 +1,7 @@
 package dev.simd.ledgeflow;
 
 import dev.simd.ledgeflow.repository.UserRepository;
+import dev.simd.ledgeflow.service.AccountService;
 import dev.simd.ledgeflow.service.AuthService;
 import dev.simd.ledgeflow.service.JwtService;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,9 @@ class SecurityTest {
 
     @Autowired
     private UserRepository userRepository;
+
+    @Autowired
+    private AccountService accountService;
 
     @Test
     void unauthenticated_request_is_rejected() throws Exception {
@@ -83,5 +87,45 @@ class SecurityTest {
                         .content("{\"ownerId\":\"" + UUID.randomUUID() + "\",\"currency\":\"EUR\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.ownerId").value(callerId.toString()));
+    }
+
+    @Test
+    void owner_can_view_and_deposit_to_own_account() throws Exception {
+        String alice = "alice-" + UUID.randomUUID();
+        String token = "Bearer " + authService.register(alice, "password1");
+        UUID accountId = accountService.createAccount(alice, "EUR").getId();
+
+        mockMvc.perform(get("/accounts/" + accountId).header("Authorization", token))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/accounts/" + accountId + "/history").header("Authorization", token))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/accounts/" + accountId + "/deposit").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":10,\"currency\":\"EUR\"}"))
+                .andExpect(status().isAccepted());
+    }
+
+    @Test
+    void non_owner_cannot_view_or_move_money_on_an_account() throws Exception {
+        String alice = "alice-" + UUID.randomUUID();
+        authService.register(alice, "password1");
+        UUID accountId = accountService.createAccount(alice, "EUR").getId();
+        String bob = "Bearer " + authService.register("bob-" + UUID.randomUUID(), "password1");
+        String amount = "{\"amount\":10,\"currency\":\"EUR\"}";
+        String transfer = "{\"toAccountId\":\"" + UUID.randomUUID() + "\",\"amount\":10,\"currency\":\"EUR\"}";
+
+        mockMvc.perform(get("/accounts/" + accountId).header("Authorization", bob))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/accounts/" + accountId + "/history").header("Authorization", bob))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/accounts/" + accountId + "/deposit").header("Authorization", bob)
+                        .contentType(MediaType.APPLICATION_JSON).content(amount))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/accounts/" + accountId + "/withdraw").header("Authorization", bob)
+                        .contentType(MediaType.APPLICATION_JSON).content(amount))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/accounts/" + accountId + "/transfer").header("Authorization", bob)
+                        .contentType(MediaType.APPLICATION_JSON).content(transfer))
+                .andExpect(status().isForbidden());
     }
 }

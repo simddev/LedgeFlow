@@ -109,7 +109,7 @@ curl -s -X POST http://localhost:8080/admin/rebuild \
 ## What's built so far
 
 - REST API: accounts, deposit, withdrawal, transfer, transaction history
-- JWT authentication: register, login, role-based access; role stored as JWT claim, enforced by Spring Security
+- JWT authentication: register, login, role-based access; role stored as JWT claim, enforced by Spring Security; account operations restricted to the account owner
 - Kafka producer: all financial operations publish typed events to `account.events`
 - Event consumer: reads Kafka, updates PostgreSQL read model with idempotency
 - Kafka Streams topology: KTable balance aggregation (transfer events fan-out to both accounts), threshold-based large-transaction alerts routed to `account.alerts`; the `balance-store` state store is the foundation for interactive queries on the write path if the read model is ever removed
@@ -139,7 +139,7 @@ The current approach limits the race window and surfaces conflicts as retryable 
 
 **Per-account authorization**
 
-The API authenticates all requests and enforces role-based access (`ADMIN` for the rebuild endpoint), but does not verify that the authenticated principal owns the account being acted on. Any authenticated user can read or mutate any account by UUID. This is a deliberate scope boundary; production enforcement would derive `ownerId` from the JWT subject and add an ownership check in the service layer.
+All account and admin endpoints require a JWT, and the rebuild endpoint also requires the `ADMIN` role. Account access is checked per owner: a new account always belongs to the authenticated caller (the request body cannot name a different owner), and viewing an account or its history, depositing, withdrawing and transferring all return `403 Forbidden` to any other user. Paying another user is a transfer from your own account.
 
 **Event consumer error handling**
 

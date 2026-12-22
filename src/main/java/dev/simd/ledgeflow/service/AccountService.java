@@ -30,8 +30,9 @@ import java.util.UUID;
  * {@link dev.simd.ledgeflow.kafka.EventConsumer} projects them from the event log.
  * <p>
  * Reads from the read model before publishing create a TOCTOU window; {@code withdraw}
- * and {@code transfer} mitigate this with an {@code @Version} bump that serialises
- * concurrent DB commits, surfacing conflicts as HTTP 409.
+ * and {@code transfer} mitigate this with an {@code @Version} bump flushed before the
+ * event is published, so of two concurrent requests only one passes the version check
+ * and the other receives HTTP 409 without publishing anything.
  */
 @Service
 public class AccountService {
@@ -87,9 +88,10 @@ public class AccountService {
     }
 
     /**
-     * The {@code save()} call does not update the balance; it exists solely to bump the
-     * {@code @Version} column so two concurrent withdrawals collide at the DB commit,
-     * and the losing request receives HTTP 409 rather than both passing the balance check.
+     * The {@code saveAndFlush()} call does not update the balance; it bumps the
+     * {@code @Version} column so that of two concurrent withdrawals only one passes the
+     * version check, and the other receives HTTP 409. It must flush before publishing:
+     * a plain {@code save()} defers the check to commit, after the event has already been sent.
      */
     @Transactional
     public void withdraw(UUID accountId, BigDecimal amount, String currency) {
@@ -102,7 +104,7 @@ public class AccountService {
             throw new InsufficientFundsException();
         }
         account.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
-        accountRepository.save(account);
+        accountRepository.saveAndFlush(account);
         AccountEvent event = new AccountEvent(
                 "MoneyWithdrawn", accountId, null, amount, currency,
                 UUID.randomUUID(), Instant.now().toString(), null
@@ -112,9 +114,9 @@ public class AccountService {
     }
 
     /**
-     * The {@code save()} call does not update the balance; it exists solely to bump the
-     * {@code @Version} column on the source account so two concurrent transfers from the
-     * same account collide at the DB commit, surfacing the conflict as HTTP 409.
+     * Same version check as {@link #withdraw}, on the source account: the flush runs before
+     * publishing, so of two concurrent transfers from the same account only one is published
+     * and the other receives HTTP 409.
      */
     @Transactional
     public void transfer(UUID fromAccountId, UUID toAccountId, BigDecimal amount, String currency) {
@@ -132,7 +134,7 @@ public class AccountService {
             throw new InsufficientFundsException();
         }
         source.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
-        accountRepository.save(source);
+        accountRepository.saveAndFlush(source);
         UUID correlationId = UUID.randomUUID();
         kafkaEventPublisher.publish(fromAccountId.toString(),
                 new AccountEvent("TransferCompleted", fromAccountId, toAccountId, amount, currency,

@@ -252,10 +252,11 @@ class AccountServiceTest {
     void withdraw_propagatesOptimisticLock_whenConcurrentModification() {
         UUID id = UUID.randomUUID();
         when(accountRepository.findById(id)).thenReturn(Optional.of(accountWithBalance(id, "100.00")));
-        when(accountRepository.save(any())).thenThrow(new ObjectOptimisticLockingFailureException(Account.class, id));
+        when(accountRepository.saveAndFlush(any())).thenThrow(new ObjectOptimisticLockingFailureException(Account.class, id));
 
         assertThatThrownBy(() -> accountService.withdraw(id, new BigDecimal("50.00"), "EUR"))
                 .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        verifyNoInteractions(kafkaEventPublisher, metrics);
     }
 
     @Test
@@ -264,10 +265,11 @@ class AccountServiceTest {
         UUID to = UUID.randomUUID();
         when(accountRepository.findById(from)).thenReturn(Optional.of(accountWithBalance(from, "200.00")));
         when(accountRepository.findById(to)).thenReturn(Optional.of(accountWithBalance(to, "0.00")));
-        when(accountRepository.save(any())).thenThrow(new ObjectOptimisticLockingFailureException(Account.class, from));
+        when(accountRepository.saveAndFlush(any())).thenThrow(new ObjectOptimisticLockingFailureException(Account.class, from));
 
         assertThatThrownBy(() -> accountService.transfer(from, to, new BigDecimal("50.00"), "EUR"))
                 .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+        verifyNoInteractions(kafkaEventPublisher, metrics);
     }
 
     // --- assertOwner ---

@@ -16,6 +16,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -25,12 +27,19 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.ConfluentKafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import javax.sql.DataSource;
 import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -91,6 +100,9 @@ class DepositIntegrationTest {
 
     @Autowired
     private AdminService adminService;
+
+    @Autowired
+    private DataSource dataSource;
 
     private String testOwnerUsername;
 
@@ -194,5 +206,65 @@ class DepositIntegrationTest {
             assertThat(updatedSource.getBalance()).isEqualByComparingTo("225.00");
             assertThat(updatedDest.getBalance()).isEqualByComparingTo("75.00");
         });
+    }
+
+    @Test
+    void concurrentWithdrawals_onlyOneIsPublished() throws Exception {
+        Account account = accountService.createAccount(testOwnerUsername, "EUR");
+        UUID id = account.getId();
+        accountService.deposit(id, new BigDecimal("100.00"), "EUR");
+
+        await().atMost(15, SECONDS).untilAsserted(() -> {
+            Account updated = accountRepository.findById(id).orElseThrow();
+            assertThat(updated.getBalance()).isEqualByComparingTo("100.00");
+        });
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try (Connection lockHolder = dataSource.getConnection()) {
+            // Lock the account row first, so both withdrawals pass the balance check against the
+            // same version and then wait at the same point, like two requests arriving at once.
+            lockHolder.setAutoCommit(false);
+            try (PreparedStatement selectForUpdate = lockHolder.prepareStatement(
+                    "SELECT 1 FROM accounts WHERE id = ? FOR UPDATE")) {
+                selectForUpdate.setObject(1, id);
+                selectForUpdate.executeQuery();
+            }
+            List<Future<?>> withdrawals = List.of(
+                    executor.submit(() -> accountService.withdraw(id, new BigDecimal("100.00"), "EUR")),
+                    executor.submit(() -> accountService.withdraw(id, new BigDecimal("100.00"), "EUR")));
+            await().atMost(15, SECONDS).until(() -> accountUpdatesWaitingForLock() == 2);
+            lockHolder.rollback();
+
+            int succeeded = 0;
+            for (Future<?> withdrawal : withdrawals) {
+                try {
+                    withdrawal.get(15, SECONDS);
+                    succeeded++;
+                } catch (ExecutionException e) {
+                    assertThat(e.getCause()).isInstanceOf(ObjectOptimisticLockingFailureException.class);
+                }
+            }
+            assertThat(succeeded).isEqualTo(1);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        // The rejected withdrawal must never reach the event log: the balance settles at 0, not -100.
+        await().atMost(15, SECONDS).untilAsserted(() -> {
+            Account updated = accountRepository.findById(id).orElseThrow();
+            assertThat(updated.getBalance()).isEqualByComparingTo("0.00");
+        });
+        await().during(3, SECONDS).atMost(5, SECONDS).untilAsserted(() -> {
+            Account updated = accountRepository.findById(id).orElseThrow();
+            assertThat(updated.getBalance()).isEqualByComparingTo("0.00");
+        });
+    }
+
+    private long accountUpdatesWaitingForLock() {
+        Long waiting = new JdbcTemplate(dataSource).queryForObject(
+                "SELECT count(*) FROM pg_stat_activity"
+                        + " WHERE wait_event_type = 'Lock' AND query ILIKE 'update accounts%'",
+                Long.class);
+        return waiting == null ? 0 : waiting;
     }
 }

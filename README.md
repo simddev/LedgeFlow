@@ -109,7 +109,7 @@ curl -s -X POST http://localhost:8080/admin/rebuild \
 - Micrometer Tracing
 - Testcontainers · Docker Compose
 
-## What's built so far
+## Features
 
 - REST API: accounts, deposit, withdrawal, transfer, transaction history
 - Error responses: RFC 9457 problem details (`application/problem+json`) with the matching status, such as `400` for invalid input or an unknown sort field, `404` for an unknown URL, and `405` or `415` for an unsupported method or content type; only unexpected errors answer `500`
@@ -119,9 +119,9 @@ curl -s -X POST http://localhost:8080/admin/rebuild \
 - Kafka Streams topology: KTable balance aggregation (transfer events fan-out to both accounts), threshold-based large-transaction alerts routed to `account.alerts`; the `balance-store` state store is the foundation for interactive queries on the write path if the read model is ever removed
 - Admin rebuild endpoint: deletes the entire read model and replays Kafka from offset 0 in one transaction, so a failed rebuild changes nothing
 - Micrometer metrics exposed at `/actuator/prometheus`
-- Micrometer Tracing: 100% sampling, W3C trace context propagated through Kafka producer and consumer headers; trace IDs are visible in logs; adding Tempo or Zipkin is a configuration-only change
-- Testcontainers integration tests: deposit, withdrawal, transfer, idempotency, and admin rebuild (including rollback on a corrupt event) verified end-to-end against real Kafka and PostgreSQL
-- Flyway versioned migrations: six migrations, four tables (`accounts`, `transactions`, `processed_events`, `users`)
+- Micrometer Tracing: 100% sampling, W3C trace context propagated through Kafka producer and consumer headers; trace IDs are visible in logs; the OTLP exporter is included, so sending traces to Tempo or any other OTLP backend is a configuration-only change
+- Testcontainers integration tests: deposit, withdrawal, transfer, idempotency, concurrent withdrawals, an unconfirmed Kafka publish, unlimited event retention, and admin rebuild (including rollback on a corrupt event) verified end-to-end against real Kafka and PostgreSQL
+- Flyway versioned migrations: seven migrations, four tables (`accounts`, `transactions`, `processed_events`, `users`)
 - Docker Compose: `docker compose up --build` starts the full stack: app, Kafka, PostgreSQL, Prometheus, Grafana
 
 ## Design decisions and trade-offs

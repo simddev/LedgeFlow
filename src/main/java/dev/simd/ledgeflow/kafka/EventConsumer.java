@@ -135,9 +135,12 @@ public class EventConsumer {
         insertTransaction(event.getToAccountId(), "TRANSFER_IN", event.getAmount(), destination.getBalance(), event.getCorrelationId(), occurredAt);
     }
 
-    // Intentionally throws RuntimeException so the @KafkaListener error handler retries rather than silently skipping.
+    // Locks the row: withdraw and transfer publish their event before their version bump commits, so
+    // the projection waits for that commit instead of reading the old version and failing the version
+    // check. Intentionally throws RuntimeException so the @KafkaListener error handler retries rather
+    // than silently skipping.
     private Account getAccount(UUID id) {
-        return accountRepository.findById(id)
+        return accountRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> new RuntimeException("Account not found: " + id));
     }
 

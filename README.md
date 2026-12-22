@@ -146,7 +146,7 @@ All account and admin endpoints require a JWT, and the rebuild endpoint also req
 
 **Event consumer error handling**
 
-If the consumer cannot find an account row, it throws a `RuntimeException` so the `@KafkaListener` error handler retries rather than silently skipping the event. A `DefaultErrorHandler` is configured with a fixed back-off (3 retries, 1 s apart); after exhausting retries the record is forwarded to `account.events.DLT` via a `DeadLetterPublishingRecoverer`, keeping the main partition moving and making failures operationally visible.
+The consumer reads account rows with a row lock (`SELECT ... FOR UPDATE`): `withdraw` and `transfer` publish their event before their version bump commits, so a projection that arrives first waits for that commit instead of reading the old version and failing the version check. If the consumer cannot find an account row, it throws a `RuntimeException` so the `@KafkaListener` error handler retries rather than silently skipping the event. A `DefaultErrorHandler` is configured with a fixed back-off (3 retries, 1 s apart); after exhausting retries the record is forwarded to `account.events.DLT` via a `DeadLetterPublishingRecoverer`, keeping the main partition moving and making failures operationally visible.
 
 **Large-transaction alert threshold**
 

@@ -93,6 +93,14 @@ public class GlobalExceptionHandler {
                 ex.getMessage() + "; the read model was left unchanged.");
     }
 
+    @ExceptionHandler(EventPublishException.class)
+    ProblemDetail handleEventPublishFailed(EventPublishException ex) {
+        log.error("{}; rejected the request with 503", ex.getMessage(), ex);
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE,
+                "The event log did not confirm the request, so it may not have taken effect. "
+                        + "Check the account before retrying.");
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     ProblemDetail handleDataIntegrity(DataIntegrityViolationException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT,

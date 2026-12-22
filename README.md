@@ -113,7 +113,7 @@ curl -s -X POST http://localhost:8080/admin/rebuild \
 
 - REST API: accounts, deposit, withdrawal, transfer, transaction history
 - JWT authentication: register, login, role-based access; role stored as JWT claim, enforced by Spring Security; account operations restricted to the account owner
-- Kafka producer: all financial operations publish typed events to `account.events`
+- Kafka producer: every write publishes a typed event to `account.events` and answers only after Kafka confirms it; if Kafka does not, the request fails with `503` and leaves the database unchanged
 - Event consumer: reads Kafka, updates PostgreSQL read model with idempotency
 - Kafka Streams topology: KTable balance aggregation (transfer events fan-out to both accounts), threshold-based large-transaction alerts routed to `account.alerts`; the `balance-store` state store is the foundation for interactive queries on the write path if the read model is ever removed
 - Admin rebuild endpoint: deletes the entire read model and replays Kafka from offset 0 in one transaction, so a failed rebuild changes nothing
@@ -140,6 +140,12 @@ In production this would be fully resolved by one of:
 
 The current approach limits the race window and surfaces conflicts as retryable 409 responses rather than silent overwrites.
 
+**Publishing and Kafka outages**
+
+Every write waits until Kafka confirms its event before it answers, so a `201` or `202` means the event is in the log. The producer gives up after 10 seconds (`delivery.timeout.ms`, default 2 minutes), and `send()` waits at most 5 seconds for broker metadata (`max.block.ms`, default 60 seconds), so during an outage a request fails with `503 Service Unavailable` within seconds instead of hanging. A failed publish leaves the database as it was: `withdraw` and `transfer` publish inside their transaction, which rolls back, and `createAccount` deletes the account row it had just saved, because a rebuild would drop an account whose `AccountCreated` event is missing. An integration test simulates an unconfirmed publish and checks for the `503` and the unchanged database. Publishing inside the transaction would race the projection without the consumer's row lock, described below.
+
+When Kafka does not answer in time, the app cannot tell an event that was never written from one that is still on its way, so a `503` means "not confirmed" rather than "not applied": in a test that cut Kafka off the network, a deposit answered with `503` was still written once the network came back. A client should therefore check the account before retrying. Production systems close this gap with idempotency keys, so that a retried request cannot apply twice, or with the outbox pattern above. Waiting also costs each write about 7 ms in a local test (15 ms instead of 8 ms per deposit, mostly the producer's 5 ms batching delay, `linger.ms`), and a withdrawal keeps its account row locked until Kafka answers.
+
 **Per-account authorization**
 
 All account and admin endpoints require a JWT, and the rebuild endpoint also requires the `ADMIN` role. Account access is checked per owner: a new account always belongs to the authenticated caller (the request body cannot name a different owner), and viewing an account or its history, depositing, withdrawing and transferring all return `403 Forbidden` to any other user. Paying another user is a transfer from your own account.
@@ -154,7 +160,7 @@ The Kafka Streams topology flags any transaction exceeding 10,000 as a large-tra
 
 **PostgreSQL as rebuildable read model**
 
-PostgreSQL holds no state that cannot be reconstructed by replaying Kafka from offset 0. The `POST /admin/rebuild` endpoint demonstrates this: it drops all read-model rows, then replays the full event log. Kafka is the source of truth; PostgreSQL is a queryable cache. The one exception is account creation: `createAccount` writes directly to PostgreSQL before publishing the event, so the row exists immediately on the normal path; on rebuild the `AccountCreated` event recreates it. Dates come from each event's own timestamp rather than the time it is processed, and each transaction's ID is derived from its event, so a rebuild keeps every date and transaction ID unchanged.
+PostgreSQL holds no state that cannot be reconstructed by replaying Kafka from offset 0. The `POST /admin/rebuild` endpoint demonstrates this: it drops all read-model rows, then replays the full event log. Kafka is the source of truth; PostgreSQL is a queryable cache. The one exception is account creation: `createAccount` writes directly to PostgreSQL before publishing the event, so the row exists immediately on the normal path; on rebuild the `AccountCreated` event recreates it, and if Kafka does not confirm that event, `createAccount` deletes the row again. Dates come from each event's own timestamp rather than the time it is processed, and each transaction's ID is derived from its event, so a rebuild keeps every date and transaction ID unchanged.
 
 Replaying only works if Kafka still holds every event. `account.events` is therefore created with unlimited retention (`retention.ms=-1`) instead of the broker default of 7 days, and Kafka keeps its data in a Docker volume, as PostgreSQL does, so restarting the stack keeps the two in step.
 

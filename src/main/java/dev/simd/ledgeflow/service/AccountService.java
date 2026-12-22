@@ -29,6 +29,10 @@ import java.util.UUID;
  * typed events to {@code account.events}. Balances are never set here; the
  * {@link dev.simd.ledgeflow.kafka.EventConsumer} projects them from the event log.
  * <p>
+ * Every command waits until Kafka confirms its event. If Kafka does not, the command fails with
+ * {@link dev.simd.ledgeflow.exception.EventPublishException} (HTTP 503) and leaves the database
+ * as it was.
+ * <p>
  * Reads from the read model before publishing create a TOCTOU window; {@code withdraw}
  * and {@code transfer} mitigate this with an {@code @Version} bump flushed before the
  * event is published, so of two concurrent requests only one passes the version check
@@ -67,10 +71,18 @@ public class AccountService {
         Instant now = Instant.now();
         account.setCreatedAt(LocalDateTime.ofInstant(now, ZoneOffset.UTC));
         account.setUpdatedAt(LocalDateTime.ofInstant(now, ZoneOffset.UTC));
+        // save() commits right away (no @Transactional here), so the consumer always finds the row
         Account saved = accountRepository.save(account);
-        kafkaEventPublisher.publish(saved.getId().toString(),
-                new AccountEvent("AccountCreated", saved.getId(), null, BigDecimal.ZERO, currency,
-                        UUID.randomUUID(), now.toString(), owner.getId()));
+        try {
+            kafkaEventPublisher.publish(saved.getId().toString(),
+                    new AccountEvent("AccountCreated", saved.getId(), null, BigDecimal.ZERO, currency,
+                            UUID.randomUUID(), now.toString(), owner.getId()));
+        } catch (RuntimeException e) {
+            // An account without its AccountCreated event would vanish on the next rebuild, and any
+            // later event for it would make that rebuild fail, so remove the row again.
+            accountRepository.deleteById(saved.getId());
+            throw e;
+        }
         return saved;
     }
 
@@ -94,6 +106,8 @@ public class AccountService {
      * {@code @Version} column so that of two concurrent withdrawals only one passes the
      * version check, and the other receives HTTP 409. It must flush before publishing:
      * a plain {@code save()} defers the check to commit, after the event has already been sent.
+     * Publishing inside the transaction also means that if Kafka does not confirm the event,
+     * the version bump is rolled back.
      */
     @Transactional
     public void withdraw(UUID accountId, BigDecimal amount, String currency) {

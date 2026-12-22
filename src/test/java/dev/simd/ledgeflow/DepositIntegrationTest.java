@@ -2,6 +2,7 @@ package dev.simd.ledgeflow;
 
 import dev.simd.ledgeflow.config.KafkaTopicConfig;
 import dev.simd.ledgeflow.event.AccountEvent;
+import dev.simd.ledgeflow.exception.EventPublishException;
 import dev.simd.ledgeflow.kafka.KafkaEventPublisher;
 import dev.simd.ledgeflow.model.Account;
 import dev.simd.ledgeflow.model.Transaction;
@@ -11,6 +12,7 @@ import dev.simd.ledgeflow.repository.TransactionRepository;
 import dev.simd.ledgeflow.repository.UserRepository;
 import dev.simd.ledgeflow.service.AccountService;
 import dev.simd.ledgeflow.service.AdminService;
+import dev.simd.ledgeflow.service.JwtService;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
 import org.apache.kafka.clients.admin.Config;
@@ -22,13 +24,17 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.ConfluentKafkaContainer;
@@ -50,10 +56,17 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static java.util.concurrent.TimeUnit.SECONDS;
+import static org.hamcrest.Matchers.containsString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
+@AutoConfigureMockMvc
 @Testcontainers
 @DirtiesContext
 class DepositIntegrationTest {
@@ -105,8 +118,14 @@ class DepositIntegrationTest {
     @Autowired
     private PasswordEncoder passwordEncoder;
 
-    @Autowired
+    @MockitoSpyBean
     private KafkaEventPublisher kafkaEventPublisher;
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private JwtService jwtService;
 
     @Autowired
     private AdminService adminService;
@@ -294,6 +313,38 @@ class DepositIntegrationTest {
             Account updated = accountRepository.findById(id).orElseThrow();
             assertThat(updated.getBalance()).isEqualByComparingTo("0.00");
         });
+    }
+
+    @Test
+    void unconfirmedEvent_returns503_andLeavesTheDatabaseUnchanged() throws Exception {
+        Account account = accountService.createAccount(testOwnerUsername, "EUR");
+        accountService.deposit(account.getId(), new BigDecimal("100.00"), "EUR");
+        await().atMost(15, SECONDS).untilAsserted(() -> {
+            Account updated = accountRepository.findById(account.getId()).orElseThrow();
+            assertThat(updated.getBalance()).isEqualByComparingTo("100.00");
+        });
+        Account before = accountRepository.findById(account.getId()).orElseThrow();
+        long accountsBefore = accountRepository.count();
+        String token = "Bearer " + jwtService.generateToken(testOwnerUsername, "USER");
+        doThrow(new EventPublishException("test", account.getId().toString(), new RuntimeException("Kafka is down")))
+                .when(kafkaEventPublisher).publish(any(), any());
+
+        mockMvc.perform(post("/accounts/" + account.getId() + "/withdraw").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":40,\"currency\":\"EUR\"}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.detail").value(containsString("did not confirm")));
+        mockMvc.perform(post("/accounts").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"currency\":\"EUR\"}"))
+                .andExpect(status().isServiceUnavailable());
+
+        // the withdrawal's version bump was rolled back, and the new account was removed again
+        Account after = accountRepository.findById(account.getId()).orElseThrow();
+        assertThat(after.getVersion()).isEqualTo(before.getVersion());
+        assertThat(after.getUpdatedAt()).isEqualTo(before.getUpdatedAt());
+        assertThat(after.getBalance()).isEqualByComparingTo("100.00");
+        assertThat(accountRepository.count()).isEqualTo(accountsBefore);
     }
 
     private Transaction onlyTransaction(Account account) {

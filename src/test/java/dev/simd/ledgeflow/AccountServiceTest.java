@@ -1,6 +1,7 @@
 package dev.simd.ledgeflow;
 
 import dev.simd.ledgeflow.exception.AccountNotFoundException;
+import dev.simd.ledgeflow.exception.EventPublishException;
 import dev.simd.ledgeflow.exception.InsufficientFundsException;
 import dev.simd.ledgeflow.exception.InvalidRequestException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -15,6 +16,7 @@ import dev.simd.ledgeflow.service.AccountService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
@@ -78,6 +80,22 @@ class AccountServiceTest {
         verify(kafkaEventPublisher).publish(eq(account.getId().toString()), argThat(event ->
                 LocalDateTime.ofInstant(Instant.parse(event.getTimestamp()), ZoneOffset.UTC)
                         .equals(account.getCreatedAt())));
+    }
+
+    @Test
+    void createAccount_removesTheAccountWhenKafkaDoesNotConfirmItsEvent() {
+        User caller = new User(UUID.randomUUID(), "alice", "pw", "USER", LocalDateTime.now());
+        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(caller));
+        when(accountRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        EventPublishException notConfirmed =
+                new EventPublishException("AccountCreated", "unknown", new RuntimeException("Kafka is down"));
+        doThrow(notConfirmed).when(kafkaEventPublisher).publish(any(), any());
+
+        assertThatThrownBy(() -> accountService.createAccount("alice", "EUR")).isSameAs(notConfirmed);
+
+        ArgumentCaptor<Account> saved = ArgumentCaptor.forClass(Account.class);
+        verify(accountRepository).save(saved.capture());
+        verify(accountRepository).deleteById(saved.getValue().getId());
     }
 
     @Test

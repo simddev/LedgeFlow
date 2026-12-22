@@ -1,6 +1,7 @@
 package dev.simd.ledgeflow.service;
 
 import dev.simd.ledgeflow.config.KafkaTopicConfig;
+import dev.simd.ledgeflow.exception.RebuildFailedException;
 import dev.simd.ledgeflow.exception.RebuildInProgressException;
 import dev.simd.ledgeflow.kafka.EventConsumer;
 import dev.simd.ledgeflow.metrics.LedgeFlowMetrics;
@@ -75,25 +76,20 @@ public class AdminService {
     }
 
     /**
-     * Wipes the entire read model atomically, then replays {@code account.events} from offset 0
-     * using a throwaway consumer group so no committed offset interferes. End offsets are
-     * snapshotted before polling begins, ensuring the loop terminates even if new events
-     * arrive during the rebuild. Each event is projected in its own transaction via
-     * {@link EventConsumer#consume} so the replay does not hold a single long-lived lock.
+     * Wipes the read model and replays {@code account.events} from offset 0 in one transaction,
+     * which {@link EventConsumer#consume} joins. A rebuild therefore either completes or changes
+     * nothing: if any event cannot be projected, the wipe rolls back with everything replayed so
+     * far, and readers keep seeing the old data until the commit. The trade-off is one long
+     * transaction, during which writes to existing account rows wait.
+     *
+     * <p>The replay uses a throwaway consumer group so no committed offset interferes. End offsets
+     * are snapshotted after the wipe, so the loop terminates even if new events arrive during the
+     * rebuild; the regular consumer applies those.
      */
     private void doRebuildInternal() {
-        log.info("Rebuild started: wiping read model");
-        transactionTemplate.execute(status -> {
-            transactionRepository.deleteAllInBatch();
-            processedEventRepository.deleteAllInBatch();
-            accountRepository.deleteAllInBatch();
-            return null;
-        });
-        log.info("Read model wiped, replaying events from offset 0");
-
         Properties props = new Properties();
         props.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
-        // random group ID so Kafka never has a committed offset for this consumer; always reads from the seekToBeginning below
+        // random group ID so Kafka never has a committed offset for this consumer; replay() always seeks to the beginning
         props.put(ConsumerConfig.GROUP_ID_CONFIG, "ledgeflow-rebuild-" + UUID.randomUUID());
         props.put(ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
         props.put(ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class.getName());
@@ -104,29 +100,39 @@ public class AdminService {
                     .stream()
                     .map(p -> new TopicPartition(p.topic(), p.partition()))
                     .toList();
-
             consumer.assign(partitions);
-            consumer.seekToBeginning(partitions);
 
-            Map<TopicPartition, Long> endOffsets = consumer.endOffsets(partitions);
-            Set<TopicPartition> remaining = new HashSet<>(endOffsets.keySet());
-            remaining.removeIf(tp -> endOffsets.get(tp) == 0);
-
-            if (remaining.isEmpty()) {
-                log.info("Rebuild complete: topic is empty, 0 events replayed");
-                return;
-            }
-
-            int replayed = 0;
-            while (!remaining.isEmpty()) {
-                ConsumerRecords<String, String> records = consumer.poll(Duration.ofSeconds(5));
-                for (var record : records) {
-                    eventConsumer.consume(record.value());
-                    replayed++;
-                }
-                remaining.removeIf(tp -> consumer.position(tp) >= endOffsets.get(tp));
-            }
+            log.info("Rebuild started: wiping read model and replaying events from offset 0");
+            Integer replayed = transactionTemplate.execute(status -> {
+                transactionRepository.deleteAllInBatch();
+                processedEventRepository.deleteAllInBatch();
+                accountRepository.deleteAllInBatch();
+                return replay(consumer, partitions);
+            });
             log.info("Rebuild complete: {} events replayed", replayed);
         }
+    }
+
+    private int replay(KafkaConsumer<String, String> consumer, List<TopicPartition> partitions) {
+        consumer.seekToBeginning(partitions);
+
+        Map<TopicPartition, Long> endOffsets = consumer.endOffsets(partitions);
+        Set<TopicPartition> remaining = new HashSet<>(endOffsets.keySet());
+        remaining.removeIf(tp -> endOffsets.get(tp) == 0);
+
+        int replayed = 0;
+        while (!remaining.isEmpty()) {
+            ConsumerRecords<String, String> records = consumer.poll(Duration.ofSeconds(5));
+            for (var record : records) {
+                try {
+                    eventConsumer.consume(record.value());
+                } catch (RuntimeException e) {
+                    throw new RebuildFailedException(record.topic(), record.partition(), record.offset(), e);
+                }
+                replayed++;
+            }
+            remaining.removeIf(tp -> consumer.position(tp) >= endOffsets.get(tp));
+        }
+        return replayed;
     }
 }

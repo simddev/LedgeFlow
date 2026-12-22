@@ -116,10 +116,10 @@ curl -s -X POST http://localhost:8080/admin/rebuild \
 - Kafka producer: all financial operations publish typed events to `account.events`
 - Event consumer: reads Kafka, updates PostgreSQL read model with idempotency
 - Kafka Streams topology: KTable balance aggregation (transfer events fan-out to both accounts), threshold-based large-transaction alerts routed to `account.alerts`; the `balance-store` state store is the foundation for interactive queries on the write path if the read model is ever removed
-- Admin rebuild endpoint: deletes the entire read model and replays Kafka from offset 0
+- Admin rebuild endpoint: deletes the entire read model and replays Kafka from offset 0 in one transaction, so a failed rebuild changes nothing
 - Micrometer metrics exposed at `/actuator/prometheus`
 - Micrometer Tracing: 100% sampling, W3C trace context propagated through Kafka producer and consumer headers; trace IDs are visible in logs; adding Tempo or Zipkin is a configuration-only change
-- Testcontainers integration tests: deposit, withdrawal, transfer, idempotency, and admin rebuild verified end-to-end against real Kafka and PostgreSQL
+- Testcontainers integration tests: deposit, withdrawal, transfer, idempotency, and admin rebuild (including rollback on a corrupt event) verified end-to-end against real Kafka and PostgreSQL
 - Flyway versioned migrations: six migrations, four tables (`accounts`, `transactions`, `processed_events`, `users`)
 - Docker Compose: `docker compose up --build` starts the full stack: app, Kafka, PostgreSQL, Prometheus, Grafana
 
@@ -157,6 +157,8 @@ The Kafka Streams topology flags any transaction exceeding 10,000 as a large-tra
 PostgreSQL holds no state that cannot be reconstructed by replaying Kafka from offset 0. The `POST /admin/rebuild` endpoint demonstrates this: it drops all read-model rows, then replays the full event log. Kafka is the source of truth; PostgreSQL is a queryable cache. The one exception is account creation: `createAccount` writes directly to PostgreSQL before publishing the event, so the row exists immediately on the normal path; on rebuild the `AccountCreated` event recreates it.
 
 Replaying only works if Kafka still holds every event. `account.events` is therefore created with unlimited retention (`retention.ms=-1`) instead of the broker default of 7 days, and Kafka keeps its data in a Docker volume, as PostgreSQL does, so restarting the stack keeps the two in step.
+
+The wipe and the replay run in one database transaction. If any event cannot be projected, the whole rebuild rolls back, the read model stays exactly as it was, and the error names the event's partition and offset; until the rebuild commits, readers keep seeing the old data. The trade-off is one long transaction, during which writes to existing accounts wait. With a large event log, a production system would instead build the new read model in separate tables and switch over at the end.
 
 ---
 

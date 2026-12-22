@@ -112,6 +112,7 @@ curl -s -X POST http://localhost:8080/admin/rebuild \
 ## What's built so far
 
 - REST API: accounts, deposit, withdrawal, transfer, transaction history
+- Error responses: RFC 9457 problem details (`application/problem+json`) with the matching status, such as `400` for invalid input or an unknown sort field, `404` for an unknown URL, and `405` or `415` for an unsupported method or content type; only unexpected errors answer `500`
 - JWT authentication: register, login, role-based access; role stored as JWT claim, enforced by Spring Security; account operations restricted to the account owner
 - Kafka producer: every write publishes a typed event to `account.events` and answers only after Kafka confirms it; if Kafka does not, the request fails with `503` and leaves the database unchanged
 - Event consumer: reads Kafka, updates PostgreSQL read model with idempotency

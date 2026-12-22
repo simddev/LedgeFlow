@@ -46,7 +46,7 @@ class KafkaEventPublisherTest {
 
         assertThatThrownBy(() -> publisher.publish(event.getAccountId().toString(), event))
                 .isInstanceOf(EventPublishException.class)
-                .hasCauseReference(expired);
+                .cause().isSameAs(expired);
     }
 
     @Test

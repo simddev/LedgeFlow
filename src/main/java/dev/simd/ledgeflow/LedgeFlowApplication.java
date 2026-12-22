@@ -4,8 +4,8 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.kafka.annotation.EnableKafka;
 
-// @EnableKafka is explicit because KafkaConsumerConfig defines kafkaListenerContainerFactory,
-// which disables the Spring Boot 4 auto-configuration class that would otherwise register it.
+// @EnableKafka is required: the project uses spring-kafka without Spring Boot's Kafka module,
+// so no auto-configuration registers the @KafkaListener infrastructure.
 @SpringBootApplication
 @EnableKafka
 public class LedgeFlowApplication {

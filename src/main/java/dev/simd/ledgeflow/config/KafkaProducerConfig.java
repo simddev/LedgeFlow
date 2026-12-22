@@ -31,7 +31,7 @@ public class KafkaProducerConfig {
     @Bean
     public KafkaTemplate<String, String> kafkaTemplate(ProducerFactory<String, String> producerFactory) {
         KafkaTemplate<String, String> template = new KafkaTemplate<>(producerFactory);
-        // mirrors spring.kafka.template.observation-enabled; must be set here since Boot's auto-config backed off
+        // adds the current trace context to each record's headers (Micrometer Tracing)
         template.setObservationEnabled(true);
         return template;
     }

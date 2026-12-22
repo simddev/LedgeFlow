@@ -53,7 +53,7 @@ public class KafkaConsumerConfig {
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory);
         factory.setCommonErrorHandler(kafkaErrorHandler);
-        // mirrors spring.kafka.listener.observation-enabled; must be set here since Boot's auto-config backed off
+        // continues the producer's trace from the record headers (Micrometer Tracing)
         factory.getContainerProperties().setObservationEnabled(true);
         return factory;
     }

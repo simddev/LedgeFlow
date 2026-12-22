@@ -17,25 +17,11 @@ spring:
     enabled: true
     baseline-on-migrate: true
 
+  # Read with @Value by the Kafka config classes, which set every other client setting in code.
   kafka:
     bootstrap-servers: localhost:9092
-    producer:
-      key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.apache.kafka.common.serialization.StringSerializer
     consumer:
       group-id: ledgeflow
-      auto-offset-reset: earliest
-      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-    template:
-      observation-enabled: true
-    listener:
-      observation-enabled: true
-    streams:
-      application-id: ledgeflow-streams
-      properties:
-        default.key.serde: org.apache.kafka.common.serialization.Serdes$StringSerde
-        default.value.serde: org.apache.kafka.common.serialization.Serdes$StringSerde
 
 security:
   jwt:

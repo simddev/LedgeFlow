@@ -154,7 +154,7 @@ The Kafka Streams topology flags any transaction exceeding 10,000 as a large-tra
 
 **PostgreSQL as rebuildable read model**
 
-PostgreSQL holds no state that cannot be reconstructed by replaying Kafka from offset 0. The `POST /admin/rebuild` endpoint demonstrates this: it drops all read-model rows, then replays the full event log. Kafka is the source of truth; PostgreSQL is a queryable cache. The one exception is account creation: `createAccount` writes directly to PostgreSQL before publishing the event, so the row exists immediately on the normal path; on rebuild the `AccountCreated` event recreates it. Dates come from each event's own timestamp rather than the time it is processed, so a rebuild keeps every account and transaction date.
+PostgreSQL holds no state that cannot be reconstructed by replaying Kafka from offset 0. The `POST /admin/rebuild` endpoint demonstrates this: it drops all read-model rows, then replays the full event log. Kafka is the source of truth; PostgreSQL is a queryable cache. The one exception is account creation: `createAccount` writes directly to PostgreSQL before publishing the event, so the row exists immediately on the normal path; on rebuild the `AccountCreated` event recreates it. Dates come from each event's own timestamp rather than the time it is processed, and each transaction's ID is derived from its event, so a rebuild keeps every date and transaction ID unchanged.
 
 Replaying only works if Kafka still holds every event. `account.events` is therefore created with unlimited retention (`retention.ms=-1`) instead of the broker default of 7 days, and Kafka keeps its data in a Docker volume, as PostgreSQL does, so restarting the stack keeps the two in step.
 

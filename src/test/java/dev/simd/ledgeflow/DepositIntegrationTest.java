@@ -190,16 +190,18 @@ class DepositIntegrationTest {
             assertThat(updated.getBalance()).isEqualByComparingTo("100.00");
         });
         Account before = accountRepository.findById(account.getId()).orElseThrow();
-        LocalDateTime depositedAt = onlyTransaction(account).getOccurredAt();
+        Transaction deposit = onlyTransaction(account);
 
         adminService.rebuild();
 
         Account rebuilt = accountRepository.findById(account.getId()).orElseThrow();
         assertThat(rebuilt.getBalance()).isEqualByComparingTo("100.00");
-        // dates come from the events, so replaying them must not move any date to the time of the rebuild
+        // dates and transaction IDs come from the events, so replaying them must reproduce the same rows
         assertThat(rebuilt.getCreatedAt()).isEqualTo(before.getCreatedAt());
         assertThat(rebuilt.getUpdatedAt()).isEqualTo(before.getUpdatedAt());
-        assertThat(onlyTransaction(account).getOccurredAt()).isEqualTo(depositedAt);
+        Transaction rebuiltDeposit = onlyTransaction(account);
+        assertThat(rebuiltDeposit.getId()).isEqualTo(deposit.getId());
+        assertThat(rebuiltDeposit.getOccurredAt()).isEqualTo(deposit.getOccurredAt());
     }
 
     @Test
@@ -234,6 +236,12 @@ class DepositIntegrationTest {
             assertThat(updatedSource.getBalance()).isEqualByComparingTo("225.00");
             assertThat(updatedDest.getBalance()).isEqualByComparingTo("75.00");
         });
+
+        // both entries of the transfer come from one event; each account must keep its own
+        assertThat(transactionRepository.findByAccountId(source.getId(), Pageable.unpaged()))
+                .extracting(Transaction::getType)
+                .containsExactlyInAnyOrder("DEPOSIT", "TRANSFER_OUT");
+        assertThat(onlyTransaction(destination).getType()).isEqualTo("TRANSFER_IN");
     }
 
     @Test

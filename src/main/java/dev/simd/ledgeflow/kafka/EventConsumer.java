@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -151,10 +152,18 @@ public class EventConsumer {
         return LocalDateTime.ofInstant(Instant.parse(event.getTimestamp()), ZoneOffset.UTC);
     }
 
+    /**
+     * Derived from the event instead of generated randomly, so a rebuild gives every transaction
+     * the same ID again. The type tells apart the two entries of a transfer, which share one event.
+     */
+    private static UUID transactionId(UUID correlationId, String type) {
+        return UUID.nameUUIDFromBytes((correlationId + ":" + type).getBytes(StandardCharsets.UTF_8));
+    }
+
     private void insertTransaction(UUID accountId, String type, BigDecimal amount,
                                    BigDecimal balanceAfter, UUID correlationId, LocalDateTime occurredAt) {
         Transaction transaction = new Transaction();
-        transaction.setId(UUID.randomUUID());
+        transaction.setId(transactionId(correlationId, type));
         transaction.setAccountId(accountId);
         transaction.setType(type);
         transaction.setAmount(amount);

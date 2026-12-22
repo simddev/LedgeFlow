@@ -63,12 +63,14 @@ public class AccountService {
         account.setOwnerId(owner.getId());
         account.setCurrency(currency);
         account.setBalance(BigDecimal.ZERO);
-        account.setCreatedAt(LocalDateTime.now(ZoneOffset.UTC));
-        account.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+        // one clock reading for the row and its event: a rebuild recreates the row from the event
+        Instant now = Instant.now();
+        account.setCreatedAt(LocalDateTime.ofInstant(now, ZoneOffset.UTC));
+        account.setUpdatedAt(LocalDateTime.ofInstant(now, ZoneOffset.UTC));
         Account saved = accountRepository.save(account);
         kafkaEventPublisher.publish(saved.getId().toString(),
                 new AccountEvent("AccountCreated", saved.getId(), null, BigDecimal.ZERO, currency,
-                        UUID.randomUUID(), Instant.now().toString(), owner.getId()));
+                        UUID.randomUUID(), now.toString(), owner.getId()));
         return saved;
     }
 

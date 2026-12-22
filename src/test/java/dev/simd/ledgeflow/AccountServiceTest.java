@@ -20,7 +20,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -62,6 +64,20 @@ class AccountServiceTest {
         assertThat(account.getOwnerId()).isEqualTo(caller.getId());
         verify(kafkaEventPublisher).publish(eq(account.getId().toString()),
                 argThat(event -> caller.getId().equals(event.getOwnerId())));
+    }
+
+    @Test
+    void createAccount_givesRowAndEventTheSameTime() {
+        User caller = new User(UUID.randomUUID(), "alice", "pw", "USER", LocalDateTime.now());
+        when(userRepository.findByUsername("alice")).thenReturn(Optional.of(caller));
+        when(accountRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        Account account = accountService.createAccount("alice", "EUR");
+
+        // a rebuild recreates the row from the event, so both must carry the same instant
+        verify(kafkaEventPublisher).publish(eq(account.getId().toString()), argThat(event ->
+                LocalDateTime.ofInstant(Instant.parse(event.getTimestamp()), ZoneOffset.UTC)
+                        .equals(account.getCreatedAt())));
     }
 
     @Test

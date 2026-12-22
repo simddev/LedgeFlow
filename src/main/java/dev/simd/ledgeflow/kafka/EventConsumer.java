@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.UUID;
@@ -89,44 +90,48 @@ public class EventConsumer {
         if (accountRepository.existsById(event.getAccountId())) {
             return;
         }
+        LocalDateTime createdAt = eventTime(event);
         Account account = new Account();
         account.setId(event.getAccountId());
         account.setOwnerId(event.getOwnerId());
         account.setCurrency(event.getCurrency());
         account.setBalance(BigDecimal.ZERO);
-        account.setCreatedAt(LocalDateTime.now(ZoneOffset.UTC));
-        account.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+        account.setCreatedAt(createdAt);
+        account.setUpdatedAt(createdAt);
         accountRepository.save(account);
     }
 
     private void processDeposit(AccountEvent event) {
+        LocalDateTime occurredAt = eventTime(event);
         Account account = getAccount(event.getAccountId());
         account.setBalance(account.getBalance().add(event.getAmount()));
-        account.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+        account.setUpdatedAt(occurredAt);
         accountRepository.save(account);
-        insertTransaction(event.getAccountId(), "DEPOSIT", event.getAmount(), account.getBalance(), event.getCorrelationId());
+        insertTransaction(event.getAccountId(), "DEPOSIT", event.getAmount(), account.getBalance(), event.getCorrelationId(), occurredAt);
     }
 
     private void processWithdrawal(AccountEvent event) {
+        LocalDateTime occurredAt = eventTime(event);
         Account account = getAccount(event.getAccountId());
         account.setBalance(account.getBalance().subtract(event.getAmount()));
-        account.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+        account.setUpdatedAt(occurredAt);
         accountRepository.save(account);
-        insertTransaction(event.getAccountId(), "WITHDRAWAL", event.getAmount(), account.getBalance(), event.getCorrelationId());
+        insertTransaction(event.getAccountId(), "WITHDRAWAL", event.getAmount(), account.getBalance(), event.getCorrelationId(), occurredAt);
     }
 
     private void processTransfer(AccountEvent event) {
+        LocalDateTime occurredAt = eventTime(event);
         Account source = getAccount(event.getAccountId());
         source.setBalance(source.getBalance().subtract(event.getAmount()));
-        source.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+        source.setUpdatedAt(occurredAt);
         accountRepository.save(source);
-        insertTransaction(event.getAccountId(), "TRANSFER_OUT", event.getAmount(), source.getBalance(), event.getCorrelationId());
+        insertTransaction(event.getAccountId(), "TRANSFER_OUT", event.getAmount(), source.getBalance(), event.getCorrelationId(), occurredAt);
 
         Account destination = getAccount(event.getToAccountId());
         destination.setBalance(destination.getBalance().add(event.getAmount()));
-        destination.setUpdatedAt(LocalDateTime.now(ZoneOffset.UTC));
+        destination.setUpdatedAt(occurredAt);
         accountRepository.save(destination);
-        insertTransaction(event.getToAccountId(), "TRANSFER_IN", event.getAmount(), destination.getBalance(), event.getCorrelationId());
+        insertTransaction(event.getToAccountId(), "TRANSFER_IN", event.getAmount(), destination.getBalance(), event.getCorrelationId(), occurredAt);
     }
 
     // Intentionally throws RuntimeException so the @KafkaListener error handler retries rather than silently skipping.
@@ -135,8 +140,19 @@ public class EventConsumer {
                 .orElseThrow(() -> new RuntimeException("Account not found: " + id));
     }
 
+    /**
+     * When the event happened, as recorded by its producer. Rows take their dates from the event
+     * instead of the time it is processed, so a rebuild leaves them unchanged.
+     */
+    private static LocalDateTime eventTime(AccountEvent event) {
+        if (event.getTimestamp() == null) {
+            throw new RuntimeException("Event of type '" + event.getType() + "' is missing timestamp");
+        }
+        return LocalDateTime.ofInstant(Instant.parse(event.getTimestamp()), ZoneOffset.UTC);
+    }
+
     private void insertTransaction(UUID accountId, String type, BigDecimal amount,
-                                   BigDecimal balanceAfter, UUID correlationId) {
+                                   BigDecimal balanceAfter, UUID correlationId, LocalDateTime occurredAt) {
         Transaction transaction = new Transaction();
         transaction.setId(UUID.randomUUID());
         transaction.setAccountId(accountId);
@@ -144,7 +160,7 @@ public class EventConsumer {
         transaction.setAmount(amount);
         transaction.setBalanceAfter(balanceAfter);
         transaction.setCorrelationId(correlationId);
-        transaction.setOccurredAt(LocalDateTime.now(ZoneOffset.UTC));
+        transaction.setOccurredAt(occurredAt);
         transactionRepository.save(transaction);
     }
 }

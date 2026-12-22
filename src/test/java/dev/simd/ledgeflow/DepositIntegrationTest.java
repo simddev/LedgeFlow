@@ -4,8 +4,10 @@ import dev.simd.ledgeflow.config.KafkaTopicConfig;
 import dev.simd.ledgeflow.event.AccountEvent;
 import dev.simd.ledgeflow.kafka.KafkaEventPublisher;
 import dev.simd.ledgeflow.model.Account;
+import dev.simd.ledgeflow.model.Transaction;
 import dev.simd.ledgeflow.model.User;
 import dev.simd.ledgeflow.repository.AccountRepository;
+import dev.simd.ledgeflow.repository.TransactionRepository;
 import dev.simd.ledgeflow.repository.UserRepository;
 import dev.simd.ledgeflow.service.AccountService;
 import dev.simd.ledgeflow.service.AdminService;
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -92,6 +95,9 @@ class DepositIntegrationTest {
 
     @Autowired
     private AccountRepository accountRepository;
+
+    @Autowired
+    private TransactionRepository transactionRepository;
 
     @Autowired
     private UserRepository userRepository;
@@ -183,11 +189,17 @@ class DepositIntegrationTest {
             Account updated = accountRepository.findById(account.getId()).orElseThrow();
             assertThat(updated.getBalance()).isEqualByComparingTo("100.00");
         });
+        Account before = accountRepository.findById(account.getId()).orElseThrow();
+        LocalDateTime depositedAt = onlyTransaction(account).getOccurredAt();
 
         adminService.rebuild();
 
         Account rebuilt = accountRepository.findById(account.getId()).orElseThrow();
         assertThat(rebuilt.getBalance()).isEqualByComparingTo("100.00");
+        // dates come from the events, so replaying them must not move any date to the time of the rebuild
+        assertThat(rebuilt.getCreatedAt()).isEqualTo(before.getCreatedAt());
+        assertThat(rebuilt.getUpdatedAt()).isEqualTo(before.getUpdatedAt());
+        assertThat(onlyTransaction(account).getOccurredAt()).isEqualTo(depositedAt);
     }
 
     @Test
@@ -274,6 +286,13 @@ class DepositIntegrationTest {
             Account updated = accountRepository.findById(id).orElseThrow();
             assertThat(updated.getBalance()).isEqualByComparingTo("0.00");
         });
+    }
+
+    private Transaction onlyTransaction(Account account) {
+        List<Transaction> transactions =
+                transactionRepository.findByAccountId(account.getId(), Pageable.unpaged()).getContent();
+        assertThat(transactions).hasSize(1);
+        return transactions.get(0);
     }
 
     private long accountUpdatesWaitingForLock() {

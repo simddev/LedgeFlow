@@ -10,6 +10,10 @@ spring:
     bootstrap-servers: ${spring.embedded.kafka.brokers}
     consumer:
       group-id: ledgeflow-test
+    streams:
+      # One folder per test context: Spring pauses cached contexts between test classes, and a Streams
+      # instance that is still shutting down keeps its folder locked against the next context.
+      state-dir: target/kafka-streams/${random.uuid}
 
 security:
   jwt:

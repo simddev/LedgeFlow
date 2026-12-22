@@ -48,10 +48,13 @@ public class BalanceTopology {
     }
 
     @Bean(name = KafkaStreamsDefaultConfiguration.DEFAULT_STREAMS_CONFIG_BEAN_NAME)
-    public KafkaStreamsConfiguration defaultKafkaStreamsConfig() {
+    public KafkaStreamsConfiguration defaultKafkaStreamsConfig(
+            @Value("${spring.kafka.streams.state-dir:${java.io.tmpdir}/kafka-streams}") String stateDir) {
         Map<String, Object> props = new HashMap<>();
         props.put(StreamsConfig.APPLICATION_ID_CONFIG, "ledgeflow-streams");
         props.put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
+        // where the balance store keeps its local files; the default is the Kafka Streams default
+        props.put(StreamsConfig.STATE_DIR_CONFIG, stateDir);
         props.put(StreamsConfig.DEFAULT_KEY_SERDE_CLASS_CONFIG, Serdes.String().getClass());
         props.put(StreamsConfig.DEFAULT_VALUE_SERDE_CLASS_CONFIG, Serdes.String().getClass());
         return new KafkaStreamsConfiguration(props);

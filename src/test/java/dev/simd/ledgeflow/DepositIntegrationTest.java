@@ -1,5 +1,6 @@
 package dev.simd.ledgeflow;
 
+import dev.simd.ledgeflow.config.KafkaTopicConfig;
 import dev.simd.ledgeflow.event.AccountEvent;
 import dev.simd.ledgeflow.kafka.KafkaEventPublisher;
 import dev.simd.ledgeflow.model.Account;
@@ -10,7 +11,10 @@ import dev.simd.ledgeflow.service.AccountService;
 import dev.simd.ledgeflow.service.AdminService;
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.admin.Config;
 import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.common.config.ConfigResource;
+import org.apache.kafka.common.config.TopicConfig;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -184,6 +188,18 @@ class DepositIntegrationTest {
 
         Account rebuilt = accountRepository.findById(account.getId()).orElseThrow();
         assertThat(rebuilt.getBalance()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    void accountEventsTopic_retainsEventsForever() throws Exception {
+        // properties() created the topic with broker defaults before the app started,
+        // so this also checks that the app corrects the settings of an existing topic.
+        ConfigResource topic = new ConfigResource(ConfigResource.Type.TOPIC, KafkaTopicConfig.ACCOUNT_EVENTS);
+        try (AdminClient admin = AdminClient.create(
+                Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
+            Config config = admin.describeConfigs(List.of(topic)).all().get(10, SECONDS).get(topic);
+            assertThat(config.get(TopicConfig.RETENTION_MS_CONFIG).value()).isEqualTo("-1");
+        }
     }
 
     @Test

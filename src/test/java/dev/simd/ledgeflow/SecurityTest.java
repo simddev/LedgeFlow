@@ -8,12 +8,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.kafka.test.context.EmbeddedKafka;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -38,6 +41,9 @@ class SecurityTest {
 
     @Autowired
     private AccountService accountService;
+
+    @Autowired
+    private ApplicationContext context;
 
     @Test
     void unauthenticated_request_is_rejected() throws Exception {
@@ -127,5 +133,10 @@ class SecurityTest {
         mockMvc.perform(post("/accounts/" + accountId + "/transfer").header("Authorization", bob)
                         .contentType(MediaType.APPLICATION_JSON).content(transfer))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void no_in_memory_default_user_is_created() {
+        assertThat(context.getBeanNamesForType(InMemoryUserDetailsManager.class)).isEmpty();
     }
 }

@@ -12,6 +12,8 @@ spring:
     hibernate:
       ddl-auto: none
     show-sql: false
+    # No entity has lazy associations, so writing a response never needs the database session.
+    open-in-view: false
 
   flyway:
     enabled: true

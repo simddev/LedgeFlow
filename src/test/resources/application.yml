@@ -4,6 +4,8 @@ spring:
     driver-class-name: org.h2.Driver
   jpa:
     database-platform: org.hibernate.dialect.H2Dialect
+    # Repeated from the app's application.yml, which this file replaces in tests.
+    open-in-view: false
   flyway:
     enabled: false
   kafka:

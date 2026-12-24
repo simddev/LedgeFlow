@@ -116,7 +116,7 @@ curl -s -X POST http://localhost:8080/admin/rebuild \
 - JWT authentication: register, login, role-based access; role stored as JWT claim, enforced by Spring Security; account operations restricted to the account owner
 - Kafka producer: every write publishes a typed event to `account.events` and answers only after Kafka confirms it; if Kafka does not, the request fails with `503` and leaves the database unchanged
 - Event consumer: reads Kafka, updates PostgreSQL read model with idempotency
-- Kafka Streams topology: KTable balance aggregation (transfer events fan-out to both accounts), threshold-based large-transaction alerts routed to `account.alerts`; the `balance-store` state store is the foundation for interactive queries on the write path if the read model is ever removed
+- Kafka Streams topology: KTable balance aggregation (transfer events fan-out to both accounts), threshold-based large-transaction alerts routed to `account.alerts`; the `balance-store` state store could serve balance reads through interactive queries if the read model is ever removed
 - Admin rebuild endpoint: deletes the entire read model and replays Kafka from offset 0 in one transaction, so a failed rebuild changes nothing
 - Micrometer metrics exposed at `/actuator/prometheus`
 - Micrometer Tracing: 100% sampling, W3C trace context propagated through Kafka producer and consumer headers; trace IDs are visible in logs; the OTLP exporter is included, so sending traces to Tempo or any other OTLP backend is a configuration-only change
@@ -128,16 +128,15 @@ curl -s -X POST http://localhost:8080/admin/rebuild \
 
 **Write-path consistency boundary**
 
-The write path (`deposit`, `withdraw`, `transfer`) reads the current balance from the PostgreSQL read model, validates it in memory, then publishes an event to Kafka. The Kafka Streams KTable is the authoritative balance, but it is not queried on the write path.
+The write path (`deposit`, `withdraw`, `transfer`) reads the current balance from the PostgreSQL read model, validates it in memory, then publishes an event to Kafka. The Kafka Streams KTable computes a second balance from the log, but it is not queried on the write path.
 
 This creates a TOCTOU race whose exploitable window is the entire produce-to-projection latency (the time between publishing an event and the consumer committing the resulting balance update to PostgreSQL), typically tens to hundreds of milliseconds. Within that window, any number of requests fired sequentially, not just concurrently, can all pass the same stale balance check and publish events, driving the account arbitrarily negative without requiring two requests to overlap in time.
 
-`withdraw()` and `transfer()` include a partial mitigation: they bump the `@Version` column on the account row and flush it to the database (`saveAndFlush`) before publishing, so of two truly concurrent requests (arriving at the same instant), only one passes the version check; the other receives HTTP 409 before its event is published and can retry. An integration test forces this interleaving by holding the row lock. This does not close the sequential window described above. Full prevention requires atomic command-write and event-publication, which needs either an outbox pattern or Kafka transactions.
+`withdraw()` and `transfer()` include a partial mitigation: they bump the `@Version` column on the account row and flush it to the database (`saveAndFlush`) before publishing, so of two truly concurrent requests (arriving at the same instant), only one passes the version check; the other receives HTTP 409 before its event is published and can retry. An integration test forces this interleaving by holding the row lock. This does not close the sequential window described above. Closing it requires a balance that the check reads and updates in the same transaction, so that every accepted command lowers the balance the next check sees. Making the database write and the publish atomic, with an outbox or Kafka transactions, does not do that on its own: the check would still read a balance that lags behind the log.
 
-In production this would be fully resolved by one of:
-- An outbox pattern: write the event to a DB table in the same transaction as the command, then relay to Kafka
-- A dedicated command-side aggregate with balance authoritative on the write path, updated transactionally before event publication
-- Querying the Kafka Streams state store via interactive queries, making the KTable the write-path authority
+In production this would be resolved with a command-side balance that is authoritative on the write path: each command locks the account row, checks the balance, updates it and writes the event to an outbox table, all in one transaction, and a relay then publishes the outbox to Kafka. The outbox keeps the log in step with that balance.
+
+Two alternatives that look similar do not close the window. An outbox on its own keeps checking the projected balance. Interactive queries on `balance-store` read the KTable, which also lags behind the log: Kafka Streams updates it only after the event has been written and consumed.
 
 The current approach limits the race window and surfaces conflicts as retryable 409 responses rather than silent overwrites.
 

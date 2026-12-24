@@ -51,6 +51,9 @@ services:
       SPRING_DATASOURCE_USERNAME: ledgeflow
       SPRING_DATASOURCE_PASSWORD: ledgeflow
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_STREAMS_STATE_DIR: /var/lib/ledgeflow/kafka-streams
+    volumes:
+      - streams_data:/var/lib/ledgeflow/kafka-streams
     depends_on:
       postgres:
         condition: service_healthy
@@ -82,4 +85,5 @@ services:
 volumes:
   postgres_data:
   kafka_data:
+  streams_data:
   grafana_data:

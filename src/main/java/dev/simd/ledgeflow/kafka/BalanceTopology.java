@@ -57,6 +57,9 @@ public class BalanceTopology {
         props.put(StreamsConfig.STATE_DIR_CONFIG, stateDir);
         props.put(StreamsConfig.DEFAULT_KEY_SERDE_CLASS_CONFIG, Serdes.String().getClass());
         props.put(StreamsConfig.DEFAULT_VALUE_SERDE_CLASS_CONFIG, Serdes.String().getClass());
+        // Kafka 5.0 makes this the default and 4.4 recommends opting in now;
+        // it only affects global stores, which this topology does not have
+        props.put(StreamsConfig.PROCESSING_EXCEPTION_HANDLER_GLOBAL_ENABLED_CONFIG, true);
         return new KafkaStreamsConfiguration(props);
     }
 

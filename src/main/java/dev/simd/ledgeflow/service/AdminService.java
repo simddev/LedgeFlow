@@ -8,6 +8,7 @@ import dev.simd.ledgeflow.metrics.LedgeFlowMetrics;
 import dev.simd.ledgeflow.repository.AccountRepository;
 import dev.simd.ledgeflow.repository.ProcessedEventRepository;
 import dev.simd.ledgeflow.repository.TransactionRepository;
+import jakarta.persistence.EntityManager;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -38,6 +39,7 @@ public class AdminService {
     private final TransactionRepository transactionRepository;
     private final ProcessedEventRepository processedEventRepository;
     private final EventConsumer eventConsumer;
+    private final EntityManager entityManager;
     private final LedgeFlowMetrics metrics;
     private final TransactionTemplate transactionTemplate;
 
@@ -50,12 +52,14 @@ public class AdminService {
                         TransactionRepository transactionRepository,
                         ProcessedEventRepository processedEventRepository,
                         EventConsumer eventConsumer,
+                        EntityManager entityManager,
                         LedgeFlowMetrics metrics,
                         PlatformTransactionManager transactionManager) {
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
         this.processedEventRepository = processedEventRepository;
         this.eventConsumer = eventConsumer;
+        this.entityManager = entityManager;
         this.metrics = metrics;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -127,6 +131,9 @@ public class AdminService {
             for (var record : records) {
                 try {
                     eventConsumer.consume(record.value());
+                    // Write this event's rows now. Otherwise Hibernate sends them with the next event's first
+                    // query, or at the commit, and a violated constraint would name the wrong event or none.
+                    entityManager.flush();
                 } catch (RuntimeException e) {
                     throw new RebuildFailedException(record.topic(), record.partition(), record.offset(), e);
                 }

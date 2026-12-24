@@ -9,10 +9,10 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.data.web.PagedModel;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
@@ -74,12 +74,13 @@ public class AccountController {
     }
 
     @GetMapping("/{id}/history")
-    public Page<TransactionResponse> getAccountHistory(
+    public PagedModel<TransactionResponse> getAccountHistory(
             @PathVariable UUID id,
             @PageableDefault(size = 50, sort = "occurredAt", direction = Sort.Direction.DESC) Pageable pageable,
             Authentication authentication) {
         accountService.assertOwner(id, authentication.getName());
-        return accountService.getAccountHistory(id, pageable).map(TransactionResponse::from);
+        // PagedModel is Spring Data's stable JSON shape for a page: the content plus page metadata
+        return new PagedModel<>(accountService.getAccountHistory(id, pageable).map(TransactionResponse::from));
     }
 
     @PostMapping("/{id}/deposit")

@@ -61,6 +61,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -156,6 +157,20 @@ class DepositIntegrationTest {
             Account updated = accountRepository.findById(account.getId()).orElseThrow();
             assertThat(updated.getBalance()).isEqualByComparingTo("100.00");
         });
+    }
+
+    @Test
+    void history_listsTransactions_inStablePageFormat() throws Exception {
+        Account account = accountService.createAccount(testOwnerUsername, "EUR");
+        accountService.deposit(account.getId(), new BigDecimal("100.00"), "EUR");
+        await().atMost(15, SECONDS).untilAsserted(() -> onlyTransaction(account));
+
+        String token = "Bearer " + jwtService.generateToken(testOwnerUsername, "USER");
+        mockMvc.perform(get("/accounts/" + account.getId() + "/history").header("Authorization", token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].type").value("DEPOSIT"))
+                .andExpect(jsonPath("$.page.totalElements").value(1))
+                .andExpect(jsonPath("$.pageable").doesNotExist());
     }
 
     @Test

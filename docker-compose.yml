@@ -15,7 +15,7 @@ services:
       retries: 10
 
   kafka:
-    image: confluentinc/cp-kafka:7.6.0
+    image: confluentinc/cp-kafka:8.4.1
     hostname: kafka
     environment:
       KAFKA_NODE_ID: 1
@@ -30,7 +30,9 @@ services:
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+      # Standard spelling of the ID (ending in g, not k): older Kafka versions stored it this way when
+      # they formatted the data volume, and newer ones refuse to start unless the two texts match.
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qg
     volumes:
       - kafka_data:/var/lib/kafka/data
     healthcheck:

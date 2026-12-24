@@ -45,7 +45,7 @@ class RebuildIntegrationTest {
     static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16");
 
     @Container
-    static ConfluentKafkaContainer kafka = new ConfluentKafkaContainer("confluentinc/cp-kafka:7.6.0");
+    static ConfluentKafkaContainer kafka = new ConfluentKafkaContainer("confluentinc/cp-kafka:8.4.1");
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {

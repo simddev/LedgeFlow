@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.simd.ledgeflow.config.KafkaTopicConfig;
 import dev.simd.ledgeflow.event.AccountEvent;
 import dev.simd.ledgeflow.metrics.LedgeFlowMetrics;
+import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.common.serialization.Serdes;
 import org.apache.kafka.common.utils.Bytes;
 import org.apache.kafka.streams.KeyValue;
@@ -49,7 +50,8 @@ public class BalanceTopology {
 
     @Bean(name = KafkaStreamsDefaultConfiguration.DEFAULT_STREAMS_CONFIG_BEAN_NAME)
     public KafkaStreamsConfiguration defaultKafkaStreamsConfig(
-            @Value("${spring.kafka.streams.state-dir:${java.io.tmpdir}/kafka-streams}") String stateDir) {
+            @Value("${spring.kafka.streams.state-dir:${java.io.tmpdir}/kafka-streams}") String stateDir,
+            @Value("${spring.kafka.streams.group-instance-id:}") String groupInstanceId) {
         Map<String, Object> props = new HashMap<>();
         props.put(StreamsConfig.APPLICATION_ID_CONFIG, "ledgeflow-streams");
         props.put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers);
@@ -60,6 +62,11 @@ public class BalanceTopology {
         // Kafka 5.0 makes this the default and 4.4 recommends opting in now;
         // it only affects global stores, which this topology does not have
         props.put(StreamsConfig.PROCESSING_EXCEPTION_HANDLER_GLOBAL_ENABLED_CONFIG, true);
+        // Static membership: with a fixed ID, a restarted instance takes its tasks back at once instead
+        // of waiting for the old member's session to time out. Kafka Streams appends the thread number.
+        if (!groupInstanceId.isBlank()) {
+            props.put(StreamsConfig.mainConsumerPrefix(ConsumerConfig.GROUP_INSTANCE_ID_CONFIG), groupInstanceId);
+        }
         return new KafkaStreamsConfiguration(props);
     }
 

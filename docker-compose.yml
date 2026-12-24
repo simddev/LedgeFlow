@@ -58,6 +58,9 @@ services:
       SPRING_DATASOURCE_PASSWORD: ledgeflow
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_KAFKA_STREAMS_STATE_DIR: /var/lib/ledgeflow/kafka-streams
+      # Makes the Kafka Streams consumer a static group member, so a recreated container takes its
+      # tasks back at once; a second app instance would need a value of its own.
+      SPRING_KAFKA_STREAMS_GROUP_INSTANCE_ID: ledgeflow-app
     volumes:
       - kafka_streams_data:/var/lib/ledgeflow/kafka-streams
     depends_on:

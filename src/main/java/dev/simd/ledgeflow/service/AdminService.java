@@ -103,6 +103,7 @@ public class AdminService {
             consumer.assign(partitions);
 
             log.info("Rebuild started: wiping read model and replaying events from offset 0");
+            // Users are kept: they are not in the event log, and every account references its owner
             Integer replayed = transactionTemplate.execute(status -> {
                 transactionRepository.deleteAllInBatch();
                 processedEventRepository.deleteAllInBatch();

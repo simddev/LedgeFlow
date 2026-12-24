@@ -4,7 +4,7 @@
 
 Event-sourced financial ledger implementing CQRS with Kafka Streams. Account state is
 derived entirely from an immutable Kafka event log; PostgreSQL serves as a rebuildable
-read model, never the source of truth.
+read model for it, never the source of truth. User logins are the one thing kept only in PostgreSQL.
 
 ```mermaid
 flowchart TD
@@ -161,7 +161,11 @@ The Kafka Streams topology flags any transaction exceeding 10,000 as a large-tra
 
 **PostgreSQL as rebuildable read model**
 
-PostgreSQL holds no state that cannot be reconstructed by replaying Kafka from offset 0. The `POST /admin/rebuild` endpoint demonstrates this: it drops all read-model rows, then replays the full event log. Kafka is the source of truth; PostgreSQL is a queryable cache. The one exception is account creation: `createAccount` writes directly to PostgreSQL before publishing the event, so the row exists immediately on the normal path; on rebuild the `AccountCreated` event recreates it, and if Kafka does not confirm that event, `createAccount` deletes the row again. Dates come from each event's own timestamp rather than the time it is processed, and each transaction's ID is derived from its event, so a rebuild keeps every date and transaction ID unchanged.
+Accounts and transactions in PostgreSQL can be reconstructed by replaying Kafka from offset 0. The `POST /admin/rebuild` endpoint demonstrates this: it deletes every account, transaction and processed-event row, then replays the full event log. Kafka is their source of truth; PostgreSQL is a queryable cache.
+
+Users are not in the event log. Registration writes them only to PostgreSQL, so their password hashes never go into a log that is kept forever, and a rebuild leaves the `users` table as it is. Every account references its owner in that table (migration V7), so a rebuild into an empty database, for example after the PostgreSQL volume is lost, fails with `409 Conflict` and rolls back, because no account can be saved without its owner. Recovering from that needs the users restored from a database backup before the rebuild.
+
+Account creation also writes to PostgreSQL directly: `createAccount` writes directly to PostgreSQL before publishing the event, so the row exists immediately on the normal path; on rebuild the `AccountCreated` event recreates it, and if Kafka does not confirm that event, `createAccount` deletes the row again. Dates come from each event's own timestamp rather than the time it is processed, and each transaction's ID is derived from its event, so a rebuild keeps every date and transaction ID unchanged.
 
 Replaying only works if Kafka still holds every event. `account.events` is therefore created with unlimited retention (`retention.ms=-1`) instead of the broker default of 7 days, and Kafka keeps its data in a Docker volume, as PostgreSQL does, so restarting the stack keeps the two in step. The Kafka Streams balance store has a volume of its own, so a recreated app container reuses it instead of restoring it from its changelog topic.
 

@@ -45,6 +45,15 @@ flowchart TD
 docker compose up --build
 ```
 
+The stack starts with demo values for its two secrets, and the app logs a warning at startup for each one still in use. Outside a local demo, set both when starting it:
+
+- `JWT_SECRET`: the key that signs login tokens, 64 hex characters, for example from `openssl rand -hex 32`. The default comes from public JWT tutorials, so anyone could sign tokens with it.
+- `ADMIN_PASSWORD`: the password of the `admin` user, applied when that user is first created.
+
+```bash
+JWT_SECRET=$(openssl rand -hex 32) ADMIN_PASSWORD=change-me docker compose up --build
+```
+
 `docker compose down` stops the stack and keeps its data; `docker compose down -v` also deletes the database and the event log, to start over.
 
 To run the test suite (requires Docker for Testcontainers):

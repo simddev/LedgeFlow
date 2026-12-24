@@ -37,6 +37,12 @@ server:
   port: 8080
 
 management:
+  # Prometheus scrapes the metrics. The OpenTelemetry starter would also push them over OTLP, by
+  # default to localhost:4318, where nothing listens in this stack.
+  otlp:
+    metrics:
+      export:
+        enabled: false
   tracing:
     sampling:
       probability: 1.0

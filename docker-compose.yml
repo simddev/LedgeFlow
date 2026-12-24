@@ -35,6 +35,10 @@ services:
       CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qg
     volumes:
       - kafka_data:/var/lib/kafka/data
+    # The image declares this folder as a volume; nothing uses it without TLS, and a tmpfs stops
+    # Docker from creating an anonymous volume that docker compose down would leave behind.
+    tmpfs:
+      - /etc/kafka/secrets
     healthcheck:
       test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:9092 --list"]
       interval: 10s
@@ -66,6 +70,7 @@ services:
     image: prom/prometheus:v3.17.0
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
     ports:
       - "127.0.0.1:9090:9090"
     depends_on:
@@ -88,4 +93,5 @@ volumes:
   postgres_data:
   kafka_data:
   streams_data:
+  prometheus_data:
   grafana_data:

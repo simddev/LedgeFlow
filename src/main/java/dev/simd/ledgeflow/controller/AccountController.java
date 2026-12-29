@@ -1,14 +1,18 @@
 package dev.simd.ledgeflow.controller;
 
+import dev.simd.ledgeflow.config.OpenApiConfig;
 import dev.simd.ledgeflow.model.Account;
 import dev.simd.ledgeflow.model.Transaction;
 import dev.simd.ledgeflow.service.AccountService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -24,6 +28,8 @@ import java.util.UUID;
 
 @RestController
 @RequestMapping("/accounts")
+@Tag(name = "Accounts")
+@SecurityRequirement(name = OpenApiConfig.BEARER_JWT)
 public class AccountController {
 
     private final AccountService accountService;
@@ -76,7 +82,7 @@ public class AccountController {
     @GetMapping("/{id}/history")
     public PagedModel<TransactionResponse> getAccountHistory(
             @PathVariable UUID id,
-            @PageableDefault(size = 50, sort = "occurredAt", direction = Sort.Direction.DESC) Pageable pageable,
+            @ParameterObject @PageableDefault(size = 50, sort = "occurredAt", direction = Sort.Direction.DESC) Pageable pageable,
             Authentication authentication) {
         accountService.assertOwner(id, authentication.getName());
         // PagedModel is Spring Data's stable JSON shape for a page: the content plus page metadata

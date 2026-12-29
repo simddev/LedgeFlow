@@ -50,3 +50,13 @@ management:
     web:
       exposure:
         include: health, prometheus
+
+springdoc:
+  # The API document and Swagger UI; set both to false to turn them off in production. Setting them
+  # explicitly also stops springdoc from warning at startup that they are on by default.
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+  # Every endpoint answers with JSON; without this the API document lists each response as */*
+  default-produces-media-type: application/json

@@ -17,9 +17,11 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -138,5 +140,26 @@ class SecurityTest {
     @Test
     void no_in_memory_default_user_is_created() {
         assertThat(context.getBeanNamesForType(InMemoryUserDetailsManager.class)).isEmpty();
+    }
+
+    @Test
+    void api_docs_are_public_and_mark_the_endpoints_that_need_a_token() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.securitySchemes['bearer-jwt'].scheme").value("bearer"))
+                .andExpect(jsonPath("$.paths['/accounts/{id}/deposit'].post.security[0]['bearer-jwt']").isArray())
+                .andExpect(jsonPath("$.paths['/admin/rebuild'].post.security[0]['bearer-jwt']").isArray())
+                .andExpect(jsonPath("$.paths['/auth/login'].post.security").doesNotExist())
+                .andExpect(jsonPath("$.paths['/accounts/{id}/history'].get.parameters[*].name")
+                        .value(containsInAnyOrder("id", "page", "size", "sort")));
+    }
+
+    @Test
+    void swagger_ui_is_public() throws Exception {
+        mockMvc.perform(get("/swagger-ui.html"))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("/swagger-ui/index.html"));
+        mockMvc.perform(get("/swagger-ui/index.html"))
+                .andExpect(status().isOk());
     }
 }

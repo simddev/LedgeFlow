@@ -85,6 +85,9 @@ services:
       - "127.0.0.1:3000:3000"
     environment:
       GF_SECURITY_ADMIN_PASSWORD: admin
+      # Browsers have dropped support for the X-XSS-Protection header, and Grafana logs a deprecation
+      # notice at startup for as long as it still sends it.
+      GF_SECURITY_X_XSS_PROTECTION: "false"
     volumes:
       - grafana_data:/var/lib/grafana
       # Only the two provisioning folders LedgeFlow provides; mounting the whole folder would hide the
